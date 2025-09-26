@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebGL Halftone Tool</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Control Panel -->
+        <div class="control-panel">
+            <h1>Halftone Tool</h1>
+            
+            <!-- Image Upload -->
+            <div class="control-group">
+                <label for="image-input">Upload Image:</label>
+                <input type="file" id="image-input" accept="image/*">
+            </div>
+
+            <!-- Density Control -->
+            <div class="control-group">
+                <label for="density">Dot Density:</label>
+                <input type="range" id="density" min="1" max="800" step="0.5" value="50">
+                <span id="density-value">50 px</span>
+            </div>
+
+            <!-- Dot Size -->
+            <div class="control-group">
+                <label for="dot-size">Dot Size:</label>
+                <input type="range" id="dot-size" min="0.1" max="2.0" step="0.1" value="1.0">
+                <span id="dot-size-value">1.0</span>
+            </div>
+
+            <!-- Angle -->
+            <div class="control-group">
+                <label for="angle">Halftone Angle:</label>
+                <input type="range" id="angle" min="0" max="90" value="45">
+                <span id="angle-value">45°</span>
+            </div>
+
+            <!-- Colors -->
+            <div class="control-group">
+                <label for="dot-color">Dot Color:</label>
+                <input type="color" id="dot-color" value="#000000">
+            </div>
+
+            <div class="control-group">
+                <label for="background-color">Background Color:</label>
+                <input type="color" id="background-color" value="#ffffff">
+            </div>
+
+            <!-- Contrast & Brightness -->
+            <div class="control-group">
+                <label for="contrast">Contrast:</label>
+                <input type="range" id="contrast" min="0" max="2" step="0.1" value="1.0">
+                <span id="contrast-value">1.0</span>
+            </div>
+
+            <div class="control-group">
+                <label for="brightness">Brightness:</label>
+                <input type="range" id="brightness" min="-1" max="1" step="0.1" value="0">
+                <span id="brightness-value">0.0</span>
+            </div>
+
+            <!-- Invert -->
+            <div class="control-group">
+                <label for="invert">
+                    <input type="checkbox" id="invert"> Invert
+                </label>
+            </div>
+
+            <!-- Export -->
+            <div class="control-group export-section">
+                <button id="export-btn">Export Image</button>
+                <div class="export-options">
+                    <label for="export-scale">Export Scale:</label>
+                    <select id="export-scale">
+                        <option value="1">1x</option>
+                        <option value="2" selected>2x</option>
+                        <option value="4">4x</option>
+                        <option value="8">8x</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Presets -->
+            <div class="control-group presets-section">
+                <label>Presets:</label>
+                <div class="preset-buttons">
+                    <button class="preset-btn" data-preset="newspaper">Newspaper</button>
+                    <button class="preset-btn" data-preset="magazine">Magazine</button>
+                    <button class="preset-btn" data-preset="poster">Poster</button>
+                    <button class="preset-btn" data-preset="vintage">Vintage</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Canvas Area -->
+        <div class="canvas-container">
+            <canvas id="canvas" width="800" height="600"></canvas>
+            <div class="canvas-overlay">
+                Drop image here
+            </div>
+            <div class="canvas-info">
+                <span id="image-info">Upload an image to get started</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Vertex Shader -->
+    <script type="x-shader/x-vertex" id="vertex-shader">
+        attribute vec2 a_position;
+        attribute vec2 a_texCoord;
+        
+        varying vec2 v_texCoord;
+        
+        void main() {
+            gl_Position = vec4(a_position, 0.0, 1.0);
+            v_texCoord = a_texCoord;
+        }
+    </script>
+
+    <!-- Fragment Shader -->
+    <script type="x-shader/x-fragment" id="fragment-shader">
+        precision mediump float;
+        
+        uniform sampler2D u_texture;
+        uniform vec2 u_resolution;
+        uniform float u_density;
+        uniform float u_dotSize;
+        uniform float u_angle;
+        uniform vec3 u_dotColor;
+        uniform vec3 u_backgroundColor;
+        uniform float u_contrast;
+        uniform float u_brightness;
+        uniform bool u_invert;
+        
+        varying vec2 v_texCoord;
+        
+        mat2 rotate(float angle) {
+            float s = sin(angle);
+            float c = cos(angle);
+            return mat2(c, -s, s, c);
+        }
+        
+        void main() {
+            vec2 coord = v_texCoord;
+            
+            // Sample original image
+            vec4 original = texture2D(u_texture, coord);
+            float luminance = dot(original.rgb, vec3(0.299, 0.587, 0.114));
+            
+            // Apply contrast and brightness
+            luminance = ((luminance - 0.5) * u_contrast + 0.5) + u_brightness;
+            luminance = clamp(luminance, 0.0, 1.0);
+            
+            // Invert if needed
+            if (u_invert) {
+                luminance = 1.0 - luminance;
+            }
+            
+            // Create halftone pattern
+            vec2 pixelPos = coord * u_resolution;
+            vec2 rotatedPos = rotate(radians(u_angle)) * pixelPos;
+            
+            vec2 grid = rotatedPos / u_density;
+            vec2 gridFloor = floor(grid);
+            vec2 gridFract = fract(grid);
+            
+            // Center the dot in each grid cell
+            vec2 dotCenter = gridFract - 0.5;
+            float distanceFromCenter = length(dotCenter);
+            
+            // Calculate dot size based on luminance
+            float dotRadius = (1.0 - luminance) * u_dotSize * 0.5;
+            
+            // Create circular dot
+            float dot = smoothstep(dotRadius, dotRadius + 0.05, distanceFromCenter);
+            
+            // Mix colors based on dot pattern
+            vec3 finalColor = mix(u_dotColor, u_backgroundColor, dot);
+            
+            gl_FragColor = vec4(finalColor, 1.0);
+        }
+    </script>
+
+    <script src="main.js"></script>
+</body>
+</html>
